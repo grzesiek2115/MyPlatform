@@ -1,0 +1,79 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-gateway
+  namespace: argocd
+spec:
+  destination:
+    namespace: opentelemetry-demo
+    server: https://kubernetes.default.svc
+  project: otel-demo
+  source:
+    repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.183.2
+    helm:
+      values: |
+        fullnameOverride: otel-gateway
+        mode: deployment
+        replicaCount: 2
+        image:
+          repository: otel/opentelemetry-collector-contrib
+        service:
+          # Headless: DNS returns every pod IP, so the agent's loadbalancing
+          # exporter (resolver: dns) can pin each trace ID to one replica
+          clusterIP: None
+        # Collector self-metrics (otelcol_*) scraped by Alloy annotationAutodiscovery
+        podAnnotations:
+          prometheus.io/scrape: "true"
+          prometheus.io/port: "8888"
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+          limits:
+            # Traces are buffered in memory for decision_wait before sampling
+            memory: 512Mi
+        config:
+          processors:
+            tail_sampling:
+              # How long to wait for the rest of a trace's spans before deciding
+              decision_wait: 10s
+              # Max traces held in memory at once
+              num_traces: 50000
+              # A trace is kept if ANY policy samples it
+              policies:
+                - name: errors
+                  type: status_code
+                  status_code:
+                    status_codes: [ERROR]
+                - name: slow
+                  type: latency
+                  latency:
+                    # Duration of the whole trace, not of a single span
+                    threshold_ms: 500
+                - name: baseline
+                  type: probabilistic
+                  probabilistic:
+                    sampling_percentage: 10
+          exporters:
+            otlp_grpc/alloy:
+              endpoint: k8s-monitoring-alloy-receiver.monitoring.svc.cluster.local:4317
+              tls:
+                insecure: true
+              sending_queue:
+                enabled: true
+              retry_on_failure:
+                enabled: true
+          service:
+            pipelines:
+              traces:
+                receivers: [otlp]
+                processors: [memory_limiter, tail_sampling, batch]
+                exporters: [otlp_grpc/alloy]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
