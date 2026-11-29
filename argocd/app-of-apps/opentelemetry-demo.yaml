@@ -33,10 +33,20 @@ spec:
                 endpoint: k8s-monitoring-alloy-receiver.monitoring.svc.cluster.local:4317
                 tls:
                   insecure: true
+              loadbalancing:
+                routing_key: traceID
+                protocol:
+                  otlp:
+                    tls:
+                      insecure: true
+                resolver:
+                  dns:
+                    hostname: otel-gateway.opentelemetry-demo.svc.cluster.local
+                    port: 4317
             service:
               pipelines:
                 traces:
-                  exporters: [otlp_grpc/alloy, debug, span_metrics]
+                  exporters: [loadbalancing, debug, span_metrics]
                 metrics:
                   exporters: [otlp_grpc/alloy, debug]
                 logs:
