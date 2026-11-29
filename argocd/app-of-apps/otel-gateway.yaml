@@ -23,10 +23,12 @@ spec:
           # Headless: DNS returns every pod IP, so the agent's loadbalancing
           # exporter (resolver: dns) can pin each trace ID to one replica
           clusterIP: None
-        # Collector self-metrics (otelcol_*) scraped by Alloy annotationAutodiscovery
+        # Collector self-metrics (otelcol_*) scraped by Alloy annotationAutodiscovery.
+        # k8s-monitoring only honours k8s.grafana.com/* annotations, not prometheus.io/*
         podAnnotations:
-          prometheus.io/scrape: "true"
-          prometheus.io/port: "8888"
+          k8s.grafana.com/scrape: "true"
+          k8s.grafana.com/job: "otel-gateway"
+          k8s.grafana.com/metrics.portNumber: "8888"
         resources:
           requests:
             cpu: 100m
