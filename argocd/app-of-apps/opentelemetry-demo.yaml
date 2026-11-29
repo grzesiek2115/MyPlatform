@@ -42,7 +42,7 @@ spec:
                 resolver:
                   dns:
                     hostname: otel-gateway.opentelemetry-demo.svc.cluster.local
-                    port: 4317
+                    port: "4317"
             service:
               pipelines:
                 traces:
