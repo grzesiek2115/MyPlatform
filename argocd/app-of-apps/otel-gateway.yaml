@@ -43,21 +43,50 @@ spec:
               decision_wait: 10s
               # Max traces held in memory at once
               num_traces: 50000
-              # A trace is kept if ANY policy samples it
+              # Remembers trace IDs after the decision. Late spans (arriving after
+              # decision_wait) of a KEPT trace are still forwarded instead of being
+              # lost; late spans of a DROPPED trace are dropped without re-evaluation.
+              decision_cache:
+                sampled_cache_size: 100000
+                non_sampled_cache_size: 100000
+              # One composite policy = one shared span budget, so an error storm
+              # cannot flood Tempo. Separate top-level policies would be OR-ed and
+              # bypass the limit.
               policies:
-                - name: errors
-                  type: status_code
-                  status_code:
-                    status_codes: [ERROR]
-                - name: slow
-                  type: latency
-                  latency:
-                    # Duration of the whole trace, not of a single span
-                    threshold_ms: 500
-                - name: baseline
-                  type: probabilistic
-                  probabilistic:
-                    sampling_percentage: 10
+                - name: budget
+                  type: composite
+                  composite:
+                    # Per gateway replica (x2 replicas = cluster-wide budget).
+                    # Normal output is ~10 spans/s per replica, so this only bites
+                    # during spikes. A whole trace must fit in its sub-policy's
+                    # per-second share, and demo traces reach 150+ spans, so the
+                    # smallest share (baseline 20% = 200) must stay above that.
+                    max_total_spans_per_second: 1000
+                    # Evaluated in this order; the FIRST sub-policy that matches
+                    # decides. If its budget for this second is used up, the trace
+                    # is dropped (no fall-through to the next sub-policy).
+                    policy_order: [errors, slow, baseline]
+                    composite_sub_policy:
+                      - name: errors
+                        type: status_code
+                        status_code:
+                          status_codes: [ERROR]
+                      - name: slow
+                        type: latency
+                        latency:
+                          # Duration of the whole trace, not of a single span
+                          threshold_ms: 500
+                      - name: baseline
+                        type: probabilistic
+                        probabilistic:
+                          sampling_percentage: 10
+                    rate_allocation:
+                      - policy: errors
+                        percent: 50
+                      - policy: slow
+                        percent: 30
+                      - policy: baseline
+                        percent: 20
           exporters:
             otlp_grpc/alloy:
               endpoint: k8s-monitoring-alloy-receiver.monitoring.svc.cluster.local:4317
