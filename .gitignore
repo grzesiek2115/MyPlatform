@@ -1,1 +1,5 @@
 .claude/
+argocd/monitoring-stack/aws/opencost-aws-secret.yaml
+argocd/monitoring-stack/alertmanager-slack-secret.yaml
+*.md
+!CLAUDE.md
