@@ -21,6 +21,21 @@ spec:
           metricsGenerator:
             enabled: true
             remoteWriteUrl: http://prometheus-operated.monitoring.svc.cluster.local:9090/api/v1/write
+            processor:
+              # Backs TraceQL metrics queries ({...} | rate(), quantile_over_time),
+              # which Grafana Traces Drilldown uses for its rate/error/duration panels
+              local_blocks:
+                flush_to_storage: true
+                # Keep all spans, not only server spans, so any span can be queried
+                filter_server_spans: false
+          # The generator does nothing until processors are enabled per tenant.
+          # span-metrics is left out on purpose: RED metrics are computed by the
+          # OTel agent before tail sampling; Tempo only sees the sampled ~12%.
+          overrides:
+            defaults:
+              metrics_generator:
+                processors:
+                  - local-blocks
           resources:
             requests:
               cpu: 100m
