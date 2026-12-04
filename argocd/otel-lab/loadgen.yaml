@@ -1,0 +1,34 @@
+# Not instrumented on purpose: it only generates traffic, so every trace
+# starts at shop (shop's server span is the root).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: loadgen
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: loadgen
+  template:
+    metadata:
+      labels:
+        app: loadgen
+    spec:
+      containers:
+        - name: curl
+          image: curlimages/curl:8.14.1
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              while true; do
+                curl -s -o /dev/null -w "%{http_code}\n" http://shop:8080/ || true
+                sleep 1
+              done
+          resources:
+            requests:
+              cpu: 5m
+              memory: 16Mi
+            limits:
+              memory: 32Mi

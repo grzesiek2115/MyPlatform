@@ -1,0 +1,29 @@
+# HOW to instrument pods in this namespace. Pods opt in with the annotation
+# instrumentation.opentelemetry.io/inject-python: "true"; the operator's webhook
+# then adds an init container with the OTel Python libs plus OTEL_* env vars.
+#
+# Wave 0: must exist BEFORE the pods (wave 1). The webhook only acts when a pod
+# is created; a pod created earlier silently stays uninstrumented.
+apiVersion: opentelemetry.io/v1alpha1
+kind: Instrumentation
+metadata:
+  name: python
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  exporter:
+    # Same path as the OTel Demo services: demo agent (span_metrics, k8s
+    # attributes) -> otel-gateway (tail sampling) -> Alloy -> Tempo.
+    # Python auto-instrumentation exports OTLP over HTTP, hence 4318.
+    endpoint: http://otel-collector.opentelemetry-demo.svc.cluster.local:4318
+  propagators:
+    - tracecontext
+    - baggage
+  sampler:
+    # Keep every span; sampling is decided later in otel-gateway
+    type: parentbased_always_on
+  python:
+    env:
+      # Inject trace_id/span_id into Python log records (visible in Loki)
+      - name: OTEL_PYTHON_LOG_CORRELATION
+        value: "true"

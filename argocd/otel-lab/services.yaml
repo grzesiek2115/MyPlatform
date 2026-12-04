@@ -1,0 +1,264 @@
+# Call chain: loadgen -> shop -> pricing -> stock
+# All three run the same lab-app code with different behaviour knobs.
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop
+spec:
+  selector:
+    app: shop
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: shop
+  template:
+    metadata:
+      labels:
+        app: shop
+      annotations:
+        # Opt-in switch for the operator webhook. Must be on the POD template,
+        # not on the Deployment's own metadata. Remove it to "skip" this service.
+        instrumentation.opentelemetry.io/inject-python: "true"
+    spec:
+      initContainers:
+        # App dependencies only (no OTel). Installed as a "user site" so the
+        # main container finds them without touching PYTHONPATH, which the
+        # operator sets for its own libraries.
+        - name: deps
+          image: python:3.15-slim
+          command: ["pip", "install", "--user", "--no-cache-dir", "--disable-pip-version-check", "flask==3.1.1", "requests==2.32.4"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+          volumeMounts:
+            - name: deps
+              mountPath: /deps
+      containers:
+        - name: app
+          image: python:3.15-slim
+          command: ["python", "/app/app.py"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+            - name: SERVICE
+              value: shop
+            - name: NEXT_URL
+              value: http://pricing:8080/
+            - name: DELAY_MS
+              value: "10"
+            - name: SLOW_RATE
+              value: "0"
+            - name: ERROR_RATE
+              value: "0"
+          ports:
+            - name: http
+              containerPort: 8080
+          # TCP probes on purpose: HTTP probes would create a span every few seconds
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+            - name: deps
+              mountPath: /deps
+      volumes:
+        - name: code
+          configMap:
+            name: lab-app
+        - name: deps
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pricing
+spec:
+  selector:
+    app: pricing
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pricing
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pricing
+  template:
+    metadata:
+      labels:
+        app: pricing
+      annotations:
+        # Opt-in switch for the operator webhook. Must be on the POD template,
+        # not on the Deployment's own metadata. Remove it to "skip" this service.
+        instrumentation.opentelemetry.io/inject-python: "true"
+    spec:
+      initContainers:
+        # App dependencies only (no OTel). Installed as a "user site" so the
+        # main container finds them without touching PYTHONPATH, which the
+        # operator sets for its own libraries.
+        - name: deps
+          image: python:3.15-slim
+          command: ["pip", "install", "--user", "--no-cache-dir", "--disable-pip-version-check", "flask==3.1.1", "requests==2.32.4"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+          volumeMounts:
+            - name: deps
+              mountPath: /deps
+      containers:
+        - name: app
+          image: python:3.15-slim
+          command: ["python", "/app/app.py"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+            - name: SERVICE
+              value: pricing
+            - name: NEXT_URL
+              value: http://stock:8080/
+            - name: DELAY_MS
+              value: "30"
+            - name: SLOW_RATE
+              value: "0.05"
+            - name: ERROR_RATE
+              value: "0"
+          ports:
+            - name: http
+              containerPort: 8080
+          # TCP probes on purpose: HTTP probes would create a span every few seconds
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+            - name: deps
+              mountPath: /deps
+      volumes:
+        - name: code
+          configMap:
+            name: lab-app
+        - name: deps
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: stock
+spec:
+  selector:
+    app: stock
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: stock
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: stock
+  template:
+    metadata:
+      labels:
+        app: stock
+      annotations:
+        # Opt-in switch for the operator webhook. Must be on the POD template,
+        # not on the Deployment's own metadata. Remove it to "skip" this service.
+        instrumentation.opentelemetry.io/inject-python: "true"
+    spec:
+      initContainers:
+        # App dependencies only (no OTel). Installed as a "user site" so the
+        # main container finds them without touching PYTHONPATH, which the
+        # operator sets for its own libraries.
+        - name: deps
+          image: python:3.15-slim
+          command: ["pip", "install", "--user", "--no-cache-dir", "--disable-pip-version-check", "flask==3.1.1", "requests==2.32.4"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+          volumeMounts:
+            - name: deps
+              mountPath: /deps
+      containers:
+        - name: app
+          image: python:3.15-slim
+          command: ["python", "/app/app.py"]
+          env:
+            - name: PYTHONUSERBASE
+              value: /deps
+            - name: SERVICE
+              value: stock
+            - name: DELAY_MS
+              value: "15"
+            - name: SLOW_RATE
+              value: "0"
+            - name: ERROR_RATE
+              value: "0.03"
+          ports:
+            - name: http
+              containerPort: 8080
+          # TCP probes on purpose: HTTP probes would create a span every few seconds
+          readinessProbe:
+            tcpSocket:
+              port: http
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+            - name: deps
+              mountPath: /deps
+      volumes:
+        - name: code
+          configMap:
+            name: lab-app
+        - name: deps
+          emptyDir: {}

@@ -1,0 +1,66 @@
+# One tiny Flask service, reused by shop, pricing and stock. It contains NO
+# OpenTelemetry code: spans and traceparent propagation come only from the
+# operator-injected auto-instrumentation.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: lab-app
+data:
+  app.py: |
+    import logging
+    import os
+    import random
+    import time
+
+    import requests
+    from flask import Flask
+
+    SERVICE = os.environ["SERVICE"]
+    NEXT_URL = os.getenv("NEXT_URL")              # next hop in the chain, if any
+    DELAY_MS = int(os.getenv("DELAY_MS", "20"))   # base work time
+    SLOW_RATE = float(os.getenv("SLOW_RATE", "0"))    # share of requests taking +600 ms
+    ERROR_RATE = float(os.getenv("ERROR_RATE", "0"))  # share of requests failing
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s [%(name)s] "
+               "trace_id=%(otelTraceID)s span_id=%(otelSpanID)s %(message)s",
+    )
+    # Without instrumentation the otel* fields are missing; default them
+    old_factory = logging.getLogRecordFactory()
+    def record_factory(*args, **kwargs):
+        record = old_factory(*args, **kwargs)
+        for field in ("otelTraceID", "otelSpanID"):
+            if not hasattr(record, field):
+                setattr(record, field, "-")
+        return record
+    logging.setLogRecordFactory(record_factory)
+    log = logging.getLogger(SERVICE)
+
+    app = Flask(__name__)
+
+    @app.get("/")
+    def handle():
+        delay = DELAY_MS / 1000
+        if random.random() < SLOW_RATE:
+            delay += 0.6
+        time.sleep(delay)
+
+        if random.random() < ERROR_RATE:
+            log.error("simulated failure")
+            return f"{SERVICE}: error", 500
+
+        if NEXT_URL:
+            resp = requests.get(NEXT_URL, timeout=5)
+            log.info("called %s -> %s", NEXT_URL, resp.status_code)
+            return f"{SERVICE} -> {resp.text}", resp.status_code
+
+        log.info("handled")
+        return SERVICE
+
+    @app.get("/healthz")
+    def healthz():
+        return "ok"
+
+    if __name__ == "__main__":
+        app.run(host="0.0.0.0", port=8080)
